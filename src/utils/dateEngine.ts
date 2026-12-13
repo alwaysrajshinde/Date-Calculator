@@ -4,7 +4,7 @@ export interface CalendarDate {
   day: number; // 1-31
 }
 
-export type DateUnit = 'days' | 'weeks' | 'months' | 'years';
+export type DateUnit = 'days' | 'weeks' | 'months' | 'years' | 'business-days';
 export type DateOperation = 'add' | 'subtract';
 
 export interface HolidayItem {
@@ -489,6 +489,88 @@ export function addOrSubtractDate(
   };
 }
 
+export interface AddBusinessDaysResult extends AddSubtractResult {
+  skippedWeekends: number;
+  skippedHolidays: number;
+}
+
+export function addBusinessDays(
+  startISO: string,
+  operation: DateOperation,
+  amount: number,
+  workingWeekdays: boolean[] = DEFAULT_WORKING_WEEKDAYS,
+  holidays: HolidayItem[] = []
+): AddBusinessDaysResult | DateCalculationError {
+  const start = parseISODate(startISO);
+  if (!start) {
+    return { valid: false, error: 'Please enter a valid starting date.' };
+  }
+  if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount < 0) {
+    return { valid: false, error: 'Amount must be a non-negative whole number.' };
+  }
+  if (amount > 20000) {
+    return { valid: false, error: 'Business day offset is too large (max 20,000).' };
+  }
+  if (!workingWeekdays.some(Boolean)) {
+    return { valid: false, error: 'At least one working weekday must be enabled.' };
+  }
+
+  const holidaySet = new Set<string>();
+  for (const h of holidays) {
+    const parsed = parseISODate(h.date);
+    if (parsed) holidaySet.add(formatISODate(parsed));
+  }
+
+  const step = operation === 'add' ? 1 : -1;
+  let current = start;
+  let remaining = amount;
+  let skippedWeekends = 0;
+  let skippedHolidays = 0;
+
+  while (remaining > 0) {
+    current = addDaysToCalendarDate(current, step);
+    if (current.year < 1 || current.year > 9999) {
+      return { valid: false, error: 'Resulting date is outside the supported year range (0001–9999).' };
+    }
+    const dow = getDayOfWeekIndex(current);
+    if (!workingWeekdays[dow]) {
+      skippedWeekends++;
+      continue;
+    }
+    if (holidaySet.has(formatISODate(current))) {
+      skippedHolidays++;
+      continue;
+    }
+    remaining--;
+  }
+
+  const daysDelta = diffDaysBetween(start, current);
+  const opVerb = operation === 'add' ? 'Added' : 'Subtracted';
+  const dirWord = operation === 'add' ? 'to' : 'from';
+  const unitLabel = amount === 1 ? 'business day' : 'business days';
+
+  let explanation = `${opVerb} ${amount.toLocaleString()} ${unitLabel} ${dirWord} ${formatReadableDate(start)} (${Math.abs(daysDelta).toLocaleString()} calendar days).`;
+  if (skippedWeekends > 0 || skippedHolidays > 0) {
+    explanation += ` Skipped ${skippedWeekends.toLocaleString()} non-working weekday(s) and ${skippedHolidays.toLocaleString()} holiday(s).`;
+  }
+
+  return {
+    valid: true,
+    startISO: formatISODate(start),
+    resultISO: formatISODate(current),
+    readableDate: formatReadableDate(current, true),
+    weekday: getWeekdayName(current),
+    operation,
+    amount,
+    unit: 'business-days',
+    daysDelta,
+    clamped: false,
+    skippedWeekends,
+    skippedHolidays,
+    explanation,
+  };
+}
+
 export function calculateAge(
   birthISO: string,
   asOfISO: string = getTodayISO()
@@ -746,5 +828,257 @@ export function calculateCountdown(
     minutes,
     seconds,
     totalSeconds: absSeconds,
+  };
+}
+
+export type FiscalSystem = 'jan-dec' | 'apr-mar' | 'oct-sep' | 'jul-jun';
+
+export interface FiscalInfoResult {
+  fiscalYearLabel: string;
+  fiscalQuarter: number;
+  fiscalDayOfYear: number;
+  fiscalDaysInYear: number;
+  fiscalRemainingDays: number;
+}
+
+const FISCAL_START_MONTH: Record<FiscalSystem, number> = {
+  'jan-dec': 1,
+  'apr-mar': 4,
+  'jul-jun': 7,
+  'oct-sep': 10,
+};
+
+export function getFiscalInfo(
+  dateISO: string,
+  system: FiscalSystem = 'jan-dec'
+): FiscalInfoResult | null {
+  const d = parseISODate(dateISO);
+  if (!d) return null;
+
+  const startMonth = FISCAL_START_MONTH[system];
+  const fyStartYear = d.month >= startMonth ? d.year : d.year - 1;
+  const fyStart: CalendarDate = { year: fyStartYear, month: startMonth, day: 1 };
+  const nextFyStart: CalendarDate = { year: fyStartYear + 1, month: startMonth, day: 1 };
+
+  const fiscalDaysInYear = diffDaysBetween(fyStart, nextFyStart);
+  const fiscalDayOfYear = diffDaysBetween(fyStart, d) + 1;
+  const fiscalRemainingDays = fiscalDaysInYear - fiscalDayOfYear;
+
+  const monthsSinceStart = (d.month - startMonth + 12) % 12;
+  const fiscalQuarter = Math.floor(monthsSinceStart / 3) + 1;
+
+  const fiscalYearLabel =
+    startMonth === 1
+      ? `FY ${fyStartYear}`
+      : `FY ${fyStartYear}–${String((fyStartYear + 1) % 100).padStart(2, '0')}`;
+
+  return {
+    fiscalYearLabel,
+    fiscalQuarter,
+    fiscalDayOfYear,
+    fiscalDaysInYear,
+    fiscalRemainingDays,
+  };
+}
+
+export interface BridgeOpportunity {
+  id: string;
+  holidayName: string;
+  holidayDate: string;
+  leaveDaysNeeded: number;
+  totalBreakDays: number;
+  breakStartISO: string;
+  breakEndISO: string;
+  leaveDates: string[];
+}
+
+export function findBridgeOpportunities(
+  holidays: HolidayItem[],
+  workingWeekdays: boolean[] = DEFAULT_WORKING_WEEKDAYS
+): BridgeOpportunity[] {
+  if (holidays.length === 0) return [];
+  const holidayMap = new Map<string, string>();
+  for (const h of holidays) {
+    const p = parseISODate(h.date);
+    if (p) holidayMap.set(formatISODate(p), h.name);
+  }
+
+  const isOff = (d: CalendarDate): boolean => {
+    const iso = formatISODate(d);
+    return !workingWeekdays[getDayOfWeekIndex(d)] || holidayMap.has(iso);
+  };
+
+  const results: BridgeOpportunity[] = [];
+  const seenWindows = new Set<string>();
+
+  for (const [iso, name] of holidayMap.entries()) {
+    const hd = parseISODate(iso)!;
+    // Check 1-day or 2-day bridge before or after this holiday
+    for (const dir of [-1, 1] as const) {
+      for (const maxLeave of [1, 2]) {
+        const leaveDates: string[] = [];
+        let cursor = hd;
+        let validBridge = false;
+
+        for (let step = 1; step <= 4; step++) {
+          cursor = addDaysToCalendarDate(cursor, dir);
+          if (!isOff(cursor)) {
+            if (leaveDates.length < maxLeave) {
+              leaveDates.push(formatISODate(cursor));
+            } else {
+              break;
+            }
+          } else if (leaveDates.length > 0) {
+            validBridge = true;
+            break;
+          }
+        }
+
+        if (!validBridge || leaveDates.length === 0) continue;
+
+        // Expand contiguous off-days (including chosen leaveDates) to measure full break
+        const leaveSet = new Set(leaveDates);
+        const isBreakDay = (d: CalendarDate) => isOff(d) || leaveSet.has(formatISODate(d));
+
+        let start = hd;
+        while (isBreakDay(addDaysToCalendarDate(start, -1))) {
+          start = addDaysToCalendarDate(start, -1);
+        }
+        let end = hd;
+        while (isBreakDay(addDaysToCalendarDate(end, 1))) {
+          end = addDaysToCalendarDate(end, 1);
+        }
+
+        const totalBreakDays = diffDaysBetween(start, end) + 1;
+        if (totalBreakDays >= 4) {
+          const bStart = formatISODate(start);
+          const bEnd = formatISODate(end);
+          const key = `${bStart}:${bEnd}:${leaveDates.length}`;
+          if (!seenWindows.has(key)) {
+            seenWindows.add(key);
+            results.push({
+              id: key,
+              holidayName: name,
+              holidayDate: iso,
+              leaveDaysNeeded: leaveDates.length,
+              totalBreakDays,
+              breakStartISO: bStart,
+              breakEndISO: bEnd,
+              leaveDates: leaveDates.sort(),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return results
+    .sort((a, b) => b.totalBreakDays - a.totalBreakDays || a.leaveDaysNeeded - b.leaveDaysNeeded || a.breakStartISO.localeCompare(b.breakStartISO))
+    .slice(0, 6);
+}
+
+export function generateICSContent(
+  title: string,
+  dateISO: string,
+  timeHHMM = '09:00'
+): string | null {
+  const d = parseISODate(dateISO);
+  if (!d) return null;
+  const compactDate = dateISO.replace(/-/g, '');
+  const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeHHMM);
+  const hh = timeMatch ? timeMatch[1] : '09';
+  const mm = timeMatch ? timeMatch[2] : '00';
+  const dtStart = `${compactDate}T${hh}${mm}00`;
+  const uid = `mydatecalculater-${compactDate}-${hh}${mm}@local`;
+  const safeTitle = title.replace(/[\r\n,;]/g, ' ').trim() || 'Date Event';
+
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//mydateCalculater//EN',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${compactDate}T000000Z`,
+    `DTSTART:${dtStart}`,
+    `SUMMARY:${safeTitle}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+}
+
+export interface TimelineMilestoneInput {
+  id: string;
+  label: string;
+  date: string; // YYYY-MM-DD
+}
+
+export interface TimelineSegment {
+  fromId: string;
+  toId: string;
+  fromLabel: string;
+  toLabel: string;
+  fromDate: string;
+  toDate: string;
+  calendarDays: number;
+  workingDays: number;
+}
+
+export interface TimelineResult {
+  valid: boolean;
+  milestones: TimelineMilestoneInput[];
+  segments: TimelineSegment[];
+  totalCalendarDays: number;
+  totalWorkingDays: number;
+}
+
+export function calculateTimeline(
+  milestones: TimelineMilestoneInput[],
+  workingWeekdays: boolean[] = DEFAULT_WORKING_WEEKDAYS,
+  holidays: HolidayItem[] = []
+): TimelineResult {
+  const validSorted = milestones
+    .filter((m) => parseISODate(m.date) !== null)
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (validSorted.length < 2) {
+    return {
+      valid: false,
+      milestones: validSorted,
+      segments: [],
+      totalCalendarDays: 0,
+      totalWorkingDays: 0,
+    };
+  }
+
+  const segments: TimelineSegment[] = [];
+  for (let i = 0; i < validSorted.length - 1; i++) {
+    const a = validSorted[i];
+    const b = validSorted[i + 1];
+    const biz = calculateBusinessDays(a.date, b.date, false, workingWeekdays, holidays);
+    const calendarDays = biz.valid ? biz.totalCalendarDays : 0;
+    const workingDays = biz.valid ? biz.workingDays : 0;
+    segments.push({
+      fromId: a.id,
+      toId: b.id,
+      fromLabel: a.label,
+      toLabel: b.label,
+      fromDate: a.date,
+      toDate: b.date,
+      calendarDays,
+      workingDays,
+    });
+  }
+
+  const first = validSorted[0];
+  const last = validSorted[validSorted.length - 1];
+  const totalBiz = calculateBusinessDays(first.date, last.date, false, workingWeekdays, holidays);
+
+  return {
+    valid: true,
+    milestones: validSorted,
+    segments,
+    totalCalendarDays: totalBiz.valid ? totalBiz.totalCalendarDays : 0,
+    totalWorkingDays: totalBiz.valid ? totalBiz.workingDays : 0,
   };
 }

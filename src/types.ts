@@ -1,5 +1,6 @@
 export type CalculatorTab =
   | 'difference'
+  | 'timeline'
   | 'add-subtract'
   | 'age'
   | 'business-days'

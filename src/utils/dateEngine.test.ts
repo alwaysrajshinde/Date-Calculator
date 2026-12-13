@@ -5,11 +5,18 @@ import {
   parseISODate,
   calculateDateDifference,
   addOrSubtractDate,
+  addBusinessDays,
   calculateAge,
   calculateBusinessDays,
   getDateInfo,
   calculateCountdown,
+  getFiscalInfo,
+  findBridgeOpportunities,
+  generateICSContent,
+  calculateTimeline,
 } from './dateEngine';
+import { getRegionalHolidays } from './holidays';
+import { parseNaturalDateQuery } from './nlDateParser';
 
 describe('Calendar helpers & validation', () => {
   it('correctly identifies leap years including century rules', () => {
@@ -232,5 +239,106 @@ describe('Date Information & Countdown', () => {
     expect(cd.hours).toBe(2);
     expect(cd.minutes).toBe(30);
     expect(cd.seconds).toBe(0);
+  });
+});
+
+describe('Business-Day Offsets, Holidays & NL Parser', () => {
+  it('adds and subtracts business days skipping weekends and holidays', () => {
+    // 2026-12-11 (Fri) + 2 business days with Mon 2026-12-14 as holiday => Wed 2026-12-16
+    const res = addBusinessDays(
+      '2026-12-11',
+      'add',
+      2,
+      [false, true, true, true, true, true, false],
+      [{ id: 'h1', date: '2026-12-14', name: 'Holiday' }]
+    );
+    expect(res.valid).toBe(true);
+    if (res.valid) {
+      expect(res.resultISO).toBe('2026-12-16');
+      expect(res.skippedWeekends).toBe(2);
+      expect(res.skippedHolidays).toBe(1);
+    }
+  });
+
+  it('generates offline regional holidays accurately', () => {
+    const us2026 = getRegionalHolidays('us', 2026);
+    expect(us2026.some((h) => h.date === '2026-07-03' && h.name === 'Independence Day')).toBe(true); // Jul 4 2026 is Sat -> observed Fri Jul 3
+    expect(us2026.some((h) => h.date === '2026-11-26' && h.name === 'Thanksgiving Day')).toBe(true);
+
+    const in2026 = getRegionalHolidays('in', 2026);
+    expect(in2026.some((h) => h.date === '2026-01-26' && h.name === 'Republic Day')).toBe(true);
+  });
+
+  it('parses natural language queries deterministically', () => {
+    const q1 = parseNaturalDateQuery('45 days from today', '2026-12-13');
+    expect(q1.matched).toBe(true);
+    if (q1.matched) {
+      expect(q1.targetTab).toBe('add-subtract');
+      expect(q1.payload.amount).toBe(45);
+    }
+
+    const q2 = parseNaturalDateQuery('10 business days from 2026-12-14', '2026-12-13');
+    expect(q2.matched).toBe(true);
+    if (q2.matched) {
+      expect(q2.targetTab).toBe('add-subtract');
+      expect(q2.payload.unit).toBe('business-days');
+    }
+
+    const q3 = parseNaturalDateQuery('days until 2027-01-01', '2026-12-13');
+    expect(q3.matched).toBe(true);
+    if (q3.matched) {
+      expect(q3.targetTab).toBe('difference');
+      expect(q3.headline).toContain('19 days');
+    }
+
+    const q4 = parseNaturalDateQuery('age for 1995-06-15', '2026-12-13');
+    expect(q4.matched).toBe(true);
+    if (q4.matched) {
+      expect(q4.targetTab).toBe('age');
+    }
+  });
+
+  it('computes fiscal year and quarter across regional systems', () => {
+    const inUk = getFiscalInfo('2026-12-13', 'apr-mar');
+    expect(inUk).not.toBeNull();
+    expect(inUk?.fiscalYearLabel).toBe('FY 2026–27');
+    expect(inUk?.fiscalQuarter).toBe(3);
+
+    const us = getFiscalInfo('2026-10-15', 'oct-sep');
+    expect(us?.fiscalYearLabel).toBe('FY 2026–27');
+    expect(us?.fiscalQuarter).toBe(1);
+  });
+
+  it('finds leave bridge opportunities around holidays', () => {
+    // 2026-12-25 is Friday; 2026-11-26 is Thursday (Thanksgiving) -> taking Fri Nov 27 gives 4-day break (Thu-Sun)
+    const bridges = findBridgeOpportunities([
+      { id: 't1', date: '2026-11-26', name: 'Thanksgiving Day' },
+    ]);
+    expect(bridges.length).toBeGreaterThan(0);
+    expect(bridges[0].leaveDaysNeeded).toBe(1);
+    expect(bridges[0].totalBreakDays).toBe(4);
+    expect(bridges[0].leaveDates).toContain('2026-11-27');
+  });
+
+  it('generates valid ICS calendar content', () => {
+    const ics = generateICSContent('Product Launch', '2026-12-20', '10:30');
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('DTSTART:20261220T103000');
+    expect(ics).toContain('SUMMARY:Product Launch');
+    expect(ics).toContain('END:VCALENDAR');
+  });
+
+  it('calculates multi-milestone timeline segments and totals', () => {
+    const tl = calculateTimeline([
+      { id: '1', label: 'Start', date: '2026-12-14' }, // Mon
+      { id: '2', label: 'Mid', date: '2026-12-18' },   // Fri (4d, 4 workdays)
+      { id: '3', label: 'End', date: '2026-12-21' },   // Mon (3d, 1 workday)
+    ]);
+    expect(tl.valid).toBe(true);
+    expect(tl.segments.length).toBe(2);
+    expect(tl.totalCalendarDays).toBe(7);
+    expect(tl.totalWorkingDays).toBe(5);
+    expect(tl.segments[0].calendarDays).toBe(4);
+    expect(tl.segments[1].workingDays).toBe(1);
   });
 });

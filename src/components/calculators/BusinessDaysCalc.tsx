@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   calculateBusinessDays,
+  findBridgeOpportunities,
   DEFAULT_WORKING_WEEKDAYS,
   WEEKDAY_SHORT,
   type HolidayItem,
@@ -13,6 +14,7 @@ import { SwapIcon, ResetIcon, PlusIcon, TrashIcon } from '../Icons';
 import { ResultActions } from '../ResultActions';
 import { SpanBar } from '../SpanBar';
 import { DatePicker } from '../DatePicker';
+import { HOLIDAY_REGIONS, getRegionalHolidays, type HolidayRegion } from '../../utils/holidays';
 
 interface BusinessDaysCalcProps {
   startDate: string;
@@ -26,6 +28,7 @@ interface BusinessDaysCalcProps {
   onChangeWorkingWeekdays: (v: boolean[]) => void;
   onChangeHolidays: (v: HolidayItem[]) => void;
   onSaveFavorite: (title: string, summary: string, payload: Record<string, unknown>) => void;
+  onShareLink?: () => string;
 }
 
 export const BusinessDaysCalc: React.FC<BusinessDaysCalcProps> = ({
@@ -40,6 +43,7 @@ export const BusinessDaysCalc: React.FC<BusinessDaysCalcProps> = ({
   onChangeWorkingWeekdays,
   onChangeHolidays,
   onSaveFavorite,
+  onShareLink,
 }) => {
   const todayISO = getTodayISO();
   const [newHolidayDate, setNewHolidayDate] = useState(todayISO);
@@ -48,6 +52,11 @@ export const BusinessDaysCalc: React.FC<BusinessDaysCalcProps> = ({
   const result = useMemo(
     () => calculateBusinessDays(startDate, endDate, inclusive, workingWeekdays, holidays),
     [startDate, endDate, inclusive, workingWeekdays, holidays]
+  );
+
+  const bridgeIdeas = useMemo(
+    () => findBridgeOpportunities(holidays, workingWeekdays),
+    [holidays, workingWeekdays]
   );
 
   const toggleWeekday = (index: number) => {
@@ -71,6 +80,18 @@ export const BusinessDaysCalc: React.FC<BusinessDaysCalcProps> = ({
 
   const handleRemoveHoliday = (id: string) => {
     onChangeHolidays(holidays.filter((h) => h.id !== id));
+  };
+
+  const handleLoadRegion = (region: HolidayRegion) => {
+    const startYear = parseISODate(startDate)?.year ?? new Date().getFullYear();
+    const endYear = parseISODate(endDate)?.year ?? startYear;
+    const years = startYear === endYear ? [startYear] : [startYear, endYear];
+    const incoming = years.flatMap((y) => getRegionalHolidays(region, y));
+    const existingDates = new Set(holidays.map((h) => h.date));
+    const merged = [...holidays, ...incoming.filter((h) => !existingDates.has(h.date))].sort((a, b) =>
+      a.date.localeCompare(b.date)
+    );
+    onChangeHolidays(merged);
   };
 
   const handleSwap = () => {
@@ -181,7 +202,30 @@ export const BusinessDaysCalc: React.FC<BusinessDaysCalcProps> = ({
           </div>
 
           <div className="field-group">
-            <span className="field-label">Custom holidays ({holidays.length})</span>
+            <div className="field-label">
+              <span>Custom holidays ({holidays.length})</span>
+              {holidays.length > 0 && (
+                <button
+                  type="button"
+                  className="text-link-btn"
+                  onClick={() => onChangeHolidays([])}
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
+            <div className="presets-list" style={{ marginBottom: 4 }}>
+              {HOLIDAY_REGIONS.map((reg) => (
+                <button
+                  key={reg.id}
+                  type="button"
+                  className="preset-chip"
+                  onClick={() => handleLoadRegion(reg.id)}
+                >
+                  + {reg.label}
+                </button>
+              ))}
+            </div>
             <form onSubmit={handleAddHoliday} className="field-row-2" style={{ alignItems: 'center' }}>
               <DatePicker
                 ariaLabel="Holiday date"
@@ -239,6 +283,8 @@ export const BusinessDaysCalc: React.FC<BusinessDaysCalcProps> = ({
               </span>
               <ResultActions
                 copyText={copyText}
+                structuredData={result}
+                onShareLink={onShareLink}
                 onSaveFavorite={() =>
                   onSaveFavorite(
                     `Workdays: ${result.startISO} to ${result.endISO}`,
@@ -291,6 +337,29 @@ export const BusinessDaysCalc: React.FC<BusinessDaysCalcProps> = ({
             )}
 
             <div className="note-box info">{result.explanation}</div>
+
+            {bridgeIdeas.length > 0 && (
+              <div className="presets-section" style={{ marginTop: 12 }}>
+                <span className="presets-label">Leave bridge opportunities (1-tap apply)</span>
+                <div className="presets-list">
+                  {bridgeIdeas.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className="preset-chip"
+                      title={`${b.holidayName}: take ${b.leaveDates.join(', ')} off for ${b.totalBreakDays} days`}
+                      onClick={() => {
+                        onChangeStart(b.breakStartISO);
+                        onChangeEnd(b.breakEndISO);
+                        onChangeInclusive(true);
+                      }}
+                    >
+                      {b.leaveDaysNeeded}d leave → {b.totalBreakDays}d break ({b.holidayName})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
       </section>

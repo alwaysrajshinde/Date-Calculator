@@ -10,6 +10,7 @@ interface AgeCalcProps {
   onChangeBirthDate: (v: string) => void;
   onChangeAsOfDate: (v: string) => void;
   onSaveFavorite: (title: string, summary: string, payload: Record<string, unknown>) => void;
+  onShareLink?: () => string;
 }
 
 export const AgeCalc: React.FC<AgeCalcProps> = ({
@@ -18,6 +19,7 @@ export const AgeCalc: React.FC<AgeCalcProps> = ({
   onChangeBirthDate,
   onChangeAsOfDate,
   onSaveFavorite,
+  onShareLink,
 }) => {
   const todayISO = getTodayISO();
   const result = useMemo(() => calculateAge(birthDate, asOfDate), [birthDate, asOfDate]);
@@ -101,6 +103,8 @@ export const AgeCalc: React.FC<AgeCalcProps> = ({
               </span>
               <ResultActions
                 copyText={copyText}
+                structuredData={result}
+                onShareLink={onShareLink}
                 onSaveFavorite={() =>
                   onSaveFavorite(
                     `Age from ${result.birthISO}`,

@@ -20,6 +20,8 @@ interface DateDifferenceCalcProps {
   onChangeEnd: (v: string) => void;
   onChangeInclusive: (v: boolean) => void;
   onSaveFavorite: (title: string, summary: string, payload: Record<string, unknown>) => void;
+  onShareLink?: () => string;
+  onCheckBusinessDays?: (start: string, end: string) => void;
 }
 
 function formatBreakdown(years: number, months: number, days: number): string {
@@ -38,6 +40,8 @@ export const DateDifferenceCalc: React.FC<DateDifferenceCalcProps> = ({
   onChangeEnd,
   onChangeInclusive,
   onSaveFavorite,
+  onShareLink,
+  onCheckBusinessDays,
 }) => {
   const todayISO = getTodayISO();
   const result = useMemo(
@@ -186,6 +190,8 @@ export const DateDifferenceCalc: React.FC<DateDifferenceCalcProps> = ({
               </span>
               <ResultActions
                 copyText={copyText}
+                structuredData={result}
+                onShareLink={onShareLink}
                 onSaveFavorite={() =>
                   onSaveFavorite(
                     `${result.startISO} to ${result.endISO}`,
@@ -244,6 +250,18 @@ export const DateDifferenceCalc: React.FC<DateDifferenceCalcProps> = ({
             )}
 
             <div className="note-box info">{result.explanation}</div>
+
+            {onCheckBusinessDays && (
+              <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onCheckBusinessDays(result.startISO, result.endISO)}
+                >
+                  Check business days with holidays →
+                </button>
+              </div>
+            )}
           </>
         )}
       </section>

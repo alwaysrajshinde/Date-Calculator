@@ -1,18 +1,22 @@
 import React, { useMemo } from 'react';
 import {
   addOrSubtractDate,
+  addBusinessDays,
   type DateOperation,
   type DateUnit,
+  type HolidayItem,
   getTodayISO,
 } from '../../utils/dateEngine';
-import { ResetIcon } from '../Icons';
+import { ResetIcon, DownloadIcon } from '../Icons';
 import { ResultActions } from '../ResultActions';
 import { MiniCalendar } from '../MiniCalendar';
 import { CustomSelect, type SelectOption } from '../CustomSelect';
 import { DatePicker } from '../DatePicker';
+import { downloadICSFile } from '../../utils/exportHelpers';
 
 const UNIT_OPTIONS: Array<SelectOption<DateUnit>> = [
   { value: 'days', label: 'Days', description: 'Exact 24h calendar days' },
+  { value: 'business-days', label: 'Business days', description: 'Skips weekends & holidays' },
   { value: 'weeks', label: 'Weeks', description: '7-day increments' },
   { value: 'months', label: 'Months', description: 'Calendar months (clamped)' },
   { value: 'years', label: 'Years', description: 'Calendar years' },
@@ -23,11 +27,14 @@ interface AddSubtractCalcProps {
   operation: DateOperation;
   amount: number;
   unit: DateUnit;
+  workingWeekdays: boolean[];
+  holidays: HolidayItem[];
   onChangeStart: (v: string) => void;
   onChangeOperation: (v: DateOperation) => void;
   onChangeAmount: (v: number) => void;
   onChangeUnit: (v: DateUnit) => void;
   onSaveFavorite: (title: string, summary: string, payload: Record<string, unknown>) => void;
+  onShareLink?: () => string;
 }
 
 const QUICK_OFFSETS: Array<{ label: string; amount: number; unit: DateUnit }> = [
@@ -44,16 +51,22 @@ export const AddSubtractCalc: React.FC<AddSubtractCalcProps> = ({
   operation,
   amount,
   unit,
+  workingWeekdays,
+  holidays,
   onChangeStart,
   onChangeOperation,
   onChangeAmount,
   onChangeUnit,
   onSaveFavorite,
+  onShareLink,
 }) => {
   const todayISO = getTodayISO();
   const result = useMemo(
-    () => addOrSubtractDate(startDate, operation, amount, unit),
-    [startDate, operation, amount, unit]
+    () =>
+      unit === 'business-days'
+        ? addBusinessDays(startDate, operation, amount, workingWeekdays, holidays)
+        : addOrSubtractDate(startDate, operation, amount, unit),
+    [startDate, operation, amount, unit, workingWeekdays, holidays]
   );
 
   const handleReset = () => {
@@ -184,6 +197,8 @@ export const AddSubtractCalc: React.FC<AddSubtractCalcProps> = ({
               </span>
               <ResultActions
                 copyText={copyText}
+                structuredData={result}
+                onShareLink={onShareLink}
                 onSaveFavorite={() =>
                   onSaveFavorite(
                     `${result.startISO} ${operation === 'add' ? '+' : '−'} ${amount} ${unit}`,
@@ -218,6 +233,22 @@ export const AddSubtractCalc: React.FC<AddSubtractCalcProps> = ({
 
             <div className={`note-box ${result.clamped ? 'warning' : 'info'}`}>
               {result.explanation}
+            </div>
+
+            <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  downloadICSFile(
+                    `Target Date (${operation === 'add' ? '+' : '-'}${amount} ${unit})`,
+                    result.resultISO
+                  )
+                }
+              >
+                <DownloadIcon size={15} />
+                <span>Add to calendar (.ics)</span>
+              </button>
             </div>
           </>
         )}

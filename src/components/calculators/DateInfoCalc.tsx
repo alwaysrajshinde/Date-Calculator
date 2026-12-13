@@ -1,6 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   getDateInfo,
+  getFiscalInfo,
+  type FiscalSystem,
   getTodayISO,
   parseISODate,
   formatISODate,
@@ -10,20 +12,35 @@ import { ResetIcon } from '../Icons';
 import { ResultActions } from '../ResultActions';
 import { MiniCalendar } from '../MiniCalendar';
 import { DatePicker } from '../DatePicker';
+import { CustomSelect, type SelectOption } from '../CustomSelect';
+
+const FISCAL_OPTIONS: Array<SelectOption<FiscalSystem>> = [
+  { value: 'jan-dec', label: 'Jan–Dec (Calendar)' },
+  { value: 'apr-mar', label: 'Apr–Mar (India / UK)' },
+  { value: 'oct-sep', label: 'Oct–Sep (US Federal)' },
+  { value: 'jul-jun', label: 'Jul–Jun (Australia)' },
+];
 
 interface DateInfoCalcProps {
   selectedDate: string;
   onChangeDate: (v: string) => void;
   onSaveFavorite: (title: string, summary: string, payload: Record<string, unknown>) => void;
+  onShareLink?: () => string;
 }
 
 export const DateInfoCalc: React.FC<DateInfoCalcProps> = ({
   selectedDate,
   onChangeDate,
   onSaveFavorite,
+  onShareLink,
 }) => {
   const todayISO = getTodayISO();
+  const [fiscalSystem, setFiscalSystem] = useState<FiscalSystem>('apr-mar');
   const info = useMemo(() => getDateInfo(selectedDate), [selectedDate]);
+  const fiscal = useMemo(
+    () => getFiscalInfo(selectedDate, fiscalSystem),
+    [selectedDate, fiscalSystem]
+  );
 
   const shiftDay = (delta: number) => {
     const parsed = parseISODate(selectedDate) ?? parseISODate(todayISO)!;
@@ -66,6 +83,19 @@ export const DateInfoCalc: React.FC<DateInfoCalcProps> = ({
             />
           </div>
 
+          <div className="field-group">
+            <label className="field-label" htmlFor="info-fiscal">
+              Fiscal year calendar
+            </label>
+            <CustomSelect
+              id="info-fiscal"
+              ariaLabel="Fiscal year calendar"
+              value={fiscalSystem}
+              options={FISCAL_OPTIONS}
+              onChange={setFiscalSystem}
+            />
+          </div>
+
           <div className="presets-section">
             <span className="presets-label">Step & landmarks</span>
             <div className="presets-list">
@@ -105,6 +135,8 @@ export const DateInfoCalc: React.FC<DateInfoCalcProps> = ({
               </span>
               <ResultActions
                 copyText={copyText}
+                structuredData={{ ...info, fiscal }}
+                onShareLink={onShareLink}
                 onSaveFavorite={() =>
                   onSaveFavorite(
                     info.readableDate,
@@ -159,6 +191,15 @@ export const DateInfoCalc: React.FC<DateInfoCalcProps> = ({
                   <span className="ledger-meta">{info.isLeapYear ? 'Leap year (366d)' : 'Common year (365d)'}</span>
                 </span>
               </div>
+              {fiscal && (
+                <div className="ledger-row">
+                  <span className="ledger-key">Fiscal period</span>
+                  <span className="ledger-val tabular">
+                    {fiscal.fiscalYearLabel} · Q{fiscal.fiscalQuarter}
+                    <span className="ledger-meta">Day {fiscal.fiscalDayOfYear}/{fiscal.fiscalDaysInYear}</span>
+                  </span>
+                </div>
+              )}
             </div>
           </>
         )}

@@ -155,3 +155,27 @@ export const CalendarIcon: React.FC<IconProps> = ({ size = 16 }) => (
     <path d="M3 9h18M8 2v4M16 2v4" />
   </svg>
 );
+
+export const ShareIcon: React.FC<IconProps> = ({ size = 16 }) => (
+  <svg {...baseProps(size)}>
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </svg>
+);
+
+export const DownloadIcon: React.FC<IconProps> = ({ size = 16 }) => (
+  <svg {...baseProps(size)}>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+);
+
+export const TimelineIcon: React.FC<IconProps> = ({ size = 16 }) => (
+  <svg {...baseProps(size)}>
+    <path d="M3 12h18" />
+    <circle cx="4" cy="12" r="2" />
+    <circle cx="12" cy="12" r="2" />
+    <circle cx="20" cy="12" r="2" />
+  </svg>
+);

@@ -7,9 +7,10 @@ import {
   addDaysToCalendarDate,
 } from '../../utils/dateEngine';
 import type { CountdownEvent } from '../../types';
-import { PlusIcon, TrashIcon, EditIcon } from '../Icons';
+import { PlusIcon, TrashIcon, EditIcon, DownloadIcon } from '../Icons';
 import { ResultActions } from '../ResultActions';
 import { DatePicker } from '../DatePicker';
+import { downloadICSFile } from '../../utils/exportHelpers';
 
 interface CountdownCalcProps {
   events: CountdownEvent[];
@@ -185,6 +186,15 @@ export const CountdownCalc: React.FC<CountdownCalcProps> = ({ events, onChangeEv
 
                     <div className="card-actions">
                       <ResultActions copyText={copyText} />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => downloadICSFile(ev.name, ev.targetDate, ev.targetTime || '09:00')}
+                        title="Download .ics calendar file"
+                        aria-label={`Download ${ev.name} as .ics`}
+                      >
+                        <DownloadIcon size={15} />
+                      </button>
                       <button
                         type="button"
                         className="btn btn-sm btn-ghost"

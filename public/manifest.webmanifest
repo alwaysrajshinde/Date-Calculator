@@ -1,0 +1,16 @@
+{
+  "name": "mydateCalculater",
+  "short_name": "mydateCalc",
+  "description": "Offline date difference, business days, age, countdowns, and calendar workbench.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f4ee",
+  "theme_color": "#f7f4ee",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
